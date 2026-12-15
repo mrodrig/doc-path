@@ -14,8 +14,21 @@ export function evaluatePath(obj: unknown, kp: string): unknown {
         return null;
     }
 
-    if (typeof obj === 'object' && !Array.isArray(obj) && !kp.includes('\\')) {
-        return evaluateUnescapedPath(obj as Record<string, unknown>, kp);
+    if (typeof obj === 'object' && !Array.isArray(obj)) {
+        const dotIndex = kp.indexOf('.');
+        if (dotIndex === -1) {
+            const value = (obj as Record<string, unknown>)[kp];
+            if (value !== undefined || kp in obj) {
+                return value;
+            }
+        }
+
+        if (kp.indexOf('\\') === -1) {
+            if (dotIndex === -1) {
+                return undefined;
+            }
+            return evaluateUnescapedPath(obj as Record<string, unknown>, kp, dotIndex);
+        }
     }
 
     const {dotIndex, key, remaining} = state(kp);
@@ -52,39 +65,45 @@ export function evaluatePath(obj: unknown, kp: string): unknown {
     return kpVal;
 }
 
-function evaluateUnescapedPath(obj: Record<string, unknown>, kp: string): unknown {
+function evaluateUnescapedPath(obj: Record<string, unknown>, kp: string, dotIndex: number): unknown {
     while (true) {
-        const dotIndex = kp.indexOf('.');
-        const key = kp.slice(0, dotIndex >= 0 ? dotIndex : undefined);
+        if (dotIndex === -1) {
+            return obj[kp];
+        }
+
+        const key = kp.slice(0, dotIndex);
         const remaining = kp.slice(dotIndex + 1);
-        const kpVal = kp in obj ? obj[kp] : undefined;
-        const keyVal = key in obj ? obj[key] : undefined;
 
-        if (dotIndex >= 0 && !(kp in obj)) {
+        const keyVal = obj[key];
+        if (keyVal !== undefined) {
             if (Array.isArray(keyVal)) {
-                const nextDotIndex = remaining.indexOf('.');
-                const nextKey = remaining.slice(0, nextDotIndex >= 0 ? nextDotIndex : undefined);
-                if (isNaN(parseInt(nextKey))) {
-                    return keyVal.map((doc: unknown) => evaluatePath(doc, remaining));
+                if (!(kp in obj)) {
+                    const nextDotIndex = remaining.indexOf('.');
+                    const nextKey = remaining.slice(0, nextDotIndex >= 0 ? nextDotIndex : undefined);
+                    if (isNaN(parseInt(nextKey))) {
+                        return keyVal.map((doc: unknown) => evaluatePath(doc, remaining));
+                    }
                 }
+                return evaluatePath(keyVal, remaining);
             }
 
-            if (keyVal !== null && typeof keyVal === 'object' && !Array.isArray(keyVal)) {
+            if (keyVal !== null && typeof keyVal === 'object') {
                 obj = keyVal as Record<string, unknown>;
                 kp = remaining;
-                continue;
-            }
-            return evaluatePath(keyVal, remaining);
-        } else if (dotIndex >= 0 && kp !== key && key in obj) {
-            if (keyVal !== null && typeof keyVal === 'object' && !Array.isArray(keyVal)) {
-                obj = keyVal as Record<string, unknown>;
-                kp = remaining;
+                dotIndex = kp.indexOf('.');
                 continue;
             }
             return evaluatePath(keyVal, remaining);
         }
 
-        return kpVal;
+        if (key in obj) {
+            return evaluatePath(keyVal, remaining);
+        }
+
+        if (kp in obj) {
+            return obj[kp];
+        }
+        return null;
     }
 }
 
