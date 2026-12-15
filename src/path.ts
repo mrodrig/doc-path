@@ -14,17 +14,21 @@ export function evaluatePath(obj: unknown, kp: string): unknown {
         return null;
     }
 
+    if (typeof obj === 'object' && !Array.isArray(obj) && !kp.includes('\\')) {
+        return evaluateUnescapedPath(obj as Record<string, unknown>, kp);
+    }
+
     const {dotIndex, key, remaining} = state(kp);
     const kpVal = typeof obj === 'object' && kp in obj ? (obj as Record<string, unknown>)[kp] : undefined;
     const keyVal = typeof obj === 'object' && key in obj ? (obj as Record<string, unknown>)[key] : undefined;
 
     if (dotIndex >= 0 && typeof obj === 'object' && !(kp in obj)) {
-        const { key: nextKey } = state(remaining);
-        const nextKeyAsInt = parseInt(nextKey);
-
         // If there's an array at the current key in the object, then iterate over those items evaluating the remaining path
-        if (Array.isArray(keyVal) && isNaN(nextKeyAsInt)) {
-            return keyVal.map((doc: unknown) => evaluatePath(doc, remaining));
+        if (Array.isArray(keyVal)) {
+            const { key: nextKey } = state(remaining);
+            if (isNaN(parseInt(nextKey))) {
+                return keyVal.map((doc: unknown) => evaluatePath(doc, remaining));
+            }
         }
         // Otherwise, we can just recur
         return evaluatePath(keyVal, remaining);
@@ -46,6 +50,42 @@ export function evaluatePath(obj: unknown, kp: string): unknown {
 
     // Otherwise, we can just return value directly
     return kpVal;
+}
+
+function evaluateUnescapedPath(obj: Record<string, unknown>, kp: string): unknown {
+    while (true) {
+        const dotIndex = kp.indexOf('.');
+        const key = kp.slice(0, dotIndex >= 0 ? dotIndex : undefined);
+        const remaining = kp.slice(dotIndex + 1);
+        const kpVal = kp in obj ? obj[kp] : undefined;
+        const keyVal = key in obj ? obj[key] : undefined;
+
+        if (dotIndex >= 0 && !(kp in obj)) {
+            if (Array.isArray(keyVal)) {
+                const nextDotIndex = remaining.indexOf('.');
+                const nextKey = remaining.slice(0, nextDotIndex >= 0 ? nextDotIndex : undefined);
+                if (isNaN(parseInt(nextKey))) {
+                    return keyVal.map((doc: unknown) => evaluatePath(doc, remaining));
+                }
+            }
+
+            if (keyVal !== null && typeof keyVal === 'object' && !Array.isArray(keyVal)) {
+                obj = keyVal as Record<string, unknown>;
+                kp = remaining;
+                continue;
+            }
+            return evaluatePath(keyVal, remaining);
+        } else if (dotIndex >= 0 && kp !== key && key in obj) {
+            if (keyVal !== null && typeof keyVal === 'object' && !Array.isArray(keyVal)) {
+                obj = keyVal as Record<string, unknown>;
+                kp = remaining;
+                continue;
+            }
+            return evaluatePath(keyVal, remaining);
+        }
+
+        return kpVal;
+    }
 }
 
 /**
@@ -127,7 +167,20 @@ function _sp<T>(obj: T, kp: string, v: unknown): T {
 
 // Helper function that returns some information necessary to evaluate or set a path  based on the provided keyPath value
 function state(kp: string): PathState {
-    const dotIndex = findFirstNonEscapedDotIndex(kp);
+    const firstDotIndex = kp.indexOf('.');
+    const firstBackslashIndex = kp.indexOf('\\');
+    const firstDotIsEscaped = firstDotIndex > 0 && kp[firstDotIndex - 1] === '\\';
+    const keyContainsBackslash = firstBackslashIndex >= 0 &&
+        (firstDotIndex === -1 || firstBackslashIndex < firstDotIndex);
+    if (!firstDotIsEscaped && !keyContainsBackslash) {
+        return {
+            dotIndex: firstDotIndex,
+            key: kp.slice(0, firstDotIndex >= 0 ? firstDotIndex : undefined),
+            remaining: kp.slice(firstDotIndex + 1)
+        };
+    }
+
+    const dotIndex = findFirstNonEscapedDotIndex(kp, firstDotIsEscaped ? firstDotIndex + 1 : 0);
     return {
         dotIndex,
         key: kp.slice(0, dotIndex >= 0 ? dotIndex : undefined).replace(/\\./g, '.'),
@@ -135,8 +188,8 @@ function state(kp: string): PathState {
     };
 }
 
-function findFirstNonEscapedDotIndex(kp: string) {
-    for (let i = 0; i < kp.length; i++) {
+function findFirstNonEscapedDotIndex(kp: string, startIndex: number) {
+    for (let i = startIndex; i < kp.length; i++) {
         const previousChar = i > 0 ? kp[i - 1] : '',
             currentChar = kp[i];
         if (currentChar === '.' && previousChar !== '\\') return i;
