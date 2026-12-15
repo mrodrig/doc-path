@@ -78,6 +78,18 @@ console.log(path.evaluatePath(document, 'Features.packages.name'));
 // => [ ['Base', 'Premium'], ['Convenience', 'Premium'] ]
 ```
 
+#### path.compilePath(key)
+
+* `key` - `String` - A path to compile for repeated lookups.
+
+Returns a getter that accepts a document and returns the value at the compiled path. Compiled getters retain their parsed path parts while referenced. No global cache is used; callers control how many getters are retained.
+
+```javascript
+const getMileage = path.compilePath('Specifications.Mileage');
+console.log(getMileage(document));
+// => '7106'
+```
+
 #### path.setPath(document, key, value)
 
 * `document` - `Object` - A JSON document that will be iterated over.

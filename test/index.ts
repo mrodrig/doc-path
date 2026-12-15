@@ -1,7 +1,7 @@
 'use strict';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { evaluatePath, setPath } from '../src/path';
+import { compilePath, evaluatePath, setPath } from '../src/path';
 import assert from 'assert';
 
 let doc: Record<string, any> = {};
@@ -219,6 +219,25 @@ describe('doc-path Module', () => {
             assert.deepEqual(evaluatePath(doc, 'list.2'), undefined);
 
             done();
+        });
+    });
+
+    describe('compilePath', () => {
+        it('should preserve nested, escaped, missing, and array lookup behavior', () => {
+            const doc = {
+                a: { b: false },
+                'a.b': 'literal',
+                'escaped.key': 1,
+                features: [{ feature: 'A/C' }, { feature: 'Radio' }],
+                list: [{ value: 10 }, { value: 20 }]
+            };
+
+            assert.equal(compilePath('a.b')(doc), false);
+            assert.equal(compilePath('a\\.b')(doc), 'literal');
+            assert.equal(compilePath('escaped\\.key')(doc), 1);
+            assert.equal(compilePath('missing.path')({}), null);
+            assert.deepEqual(compilePath('features.feature')(doc), ['A/C', 'Radio']);
+            assert.equal(compilePath('list.1.value')(doc), 20);
         });
     });
 

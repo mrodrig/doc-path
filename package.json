@@ -13,6 +13,7 @@
     "scripts": {
         "build": "npm run lint && npm run test && npm run compile",
         "compile": "tsc -p tsconfig.build.json",
+        "benchmark:compiled": "npm run compile && node --expose-gc benchmark/compiledPath.js",
         "coverage": "nyc npm run test",
         "lint": "eslint --ext .js,.ts src test benchmark",
         "prepublishOnly": "npm run build",

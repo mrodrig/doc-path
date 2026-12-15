@@ -107,6 +107,55 @@ function evaluateUnescapedPath(obj: Record<string, unknown>, kp: string, dotInde
     }
 }
 
+export function compilePath(kp: string): (obj: unknown) => unknown {
+    const keys: string[] = [];
+    const paths: string[] = [];
+    let remaining = kp;
+
+    while (true) {
+        paths.push(remaining);
+        const pathState = state(remaining);
+        keys.push(pathState.key);
+        if (pathState.dotIndex < 0) {
+            break;
+        }
+        remaining = pathState.remaining;
+    }
+
+    return (obj: unknown) => evaluateCompiledPath(obj, keys, paths, 0);
+}
+
+function evaluateCompiledPath(obj: unknown, keys: string[], paths: string[], index: number): unknown {
+    if (!obj) {
+        return null;
+    }
+
+    const kp = paths[index];
+    const key = keys[index];
+    const hasRemainingPath = index < keys.length - 1;
+    const kpVal = typeof obj === 'object' && kp in obj ? (obj as Record<string, unknown>)[kp] : undefined;
+    const keyVal = typeof obj === 'object' && key in obj ? (obj as Record<string, unknown>)[key] : undefined;
+
+    if (hasRemainingPath && typeof obj === 'object' && !(kp in obj)) {
+        if (Array.isArray(keyVal) && isNaN(parseInt(keys[index + 1]))) {
+            return keyVal.map((doc: unknown) => evaluateCompiledPath(doc, keys, paths, index + 1));
+        }
+        return evaluateCompiledPath(keyVal, keys, paths, index + 1);
+    } else if (Array.isArray(obj)) {
+        const keyAsInt = parseInt(key);
+        if (!hasRemainingPath && kp === key && !isNaN(keyAsInt)) {
+            return keyVal;
+        }
+        return obj.map((doc) => evaluateCompiledPath(doc, keys, paths, index));
+    } else if (hasRemainingPath && kp !== key && typeof obj === 'object' && key in obj) {
+        return evaluateCompiledPath(keyVal, keys, paths, index + 1);
+    } else if (!hasRemainingPath && typeof obj === 'object' && key in obj && !(kp in obj)) {
+        return keyVal;
+    }
+
+    return kpVal;
+}
+
 /**
  * Main function that performs validation before passing off to _sp
  * @throws {Error} possible error if call stack size is exceeded
