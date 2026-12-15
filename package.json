@@ -14,8 +14,9 @@
         "build": "npm run lint && npm run test && npm run compile",
         "compile": "tsc -p tsconfig.build.json",
         "coverage": "nyc npm run test",
-        "lint": "eslint --ext .js,.ts src test",
+        "lint": "eslint --ext .js,.ts src test benchmark",
         "prepublishOnly": "npm run build",
+        "benchmark": "npm run compile && node benchmark/evaluatePath.js",
         "test": "mocha -r ts-node/register test/index.ts"
     },
     "keywords": [

@@ -78,6 +78,25 @@ describe('doc-path Module', () => {
             done();
         });
 
+        it('should traverse escaped paths through arrays', () => {
+            doc = {
+                items: [
+                    { 'details.code': 'A' },
+                    { 'details.code': 'B' }
+                ]
+            };
+
+            assert.deepEqual(evaluatePath(doc, 'items.details\\.code'), ['A', 'B']);
+        });
+
+        it('should parse a backslash before an unescaped path delimiter', () => {
+            doc = {
+                'a.': { c: 'value' }
+            };
+
+            assert.equal(evaluatePath(doc, 'a\\b.c'), 'value');
+        });
+
         it('should work with multiple levels of nested arrays containing objects', (done) => {
             doc = {
                 features: [
@@ -137,6 +156,15 @@ describe('doc-path Module', () => {
             done();
         });
 
+        it('should prefer the nested value when an escaped path and its raw path both exist', () => {
+            doc = {
+                'a.b': { c: 'nested' },
+                'a\\.b.c': 'literal'
+            };
+
+            assert.equal(evaluatePath(doc, 'a\\.b.c'), 'nested');
+        });
+
         it('should evaluate falsy values correctly', (done) => {
             doc = {
                 'A.B': false,
@@ -173,6 +201,12 @@ describe('doc-path Module', () => {
             assert.equal(evaluatePath(doc, 'downloads'), undefined);
 
             done();
+        });
+
+        it('should handle primitive and undefined intermediate values', () => {
+            assert.strictEqual(evaluatePath({ a: false }, 'a.b'), null);
+            assert.strictEqual(evaluatePath({ a: 'value' }, 'a.b'), undefined);
+            assert.strictEqual(evaluatePath({ a: undefined, 'a.b': 'literal' }, 'a.b'), null);
         });
 
         it('should evaluate the properties within an array properly', (done) => {
