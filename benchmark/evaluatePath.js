@@ -52,7 +52,10 @@ function runIterations(scenario, count) {
 
 function median(values) {
     const sorted = [...values].sort((a, b) => a - b);
-    return sorted[Math.floor(sorted.length / 2)];
+    const middleIndex = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 0
+        ? (sorted[middleIndex - 1] + sorted[middleIndex]) / 2
+        : sorted[middleIndex];
 }
 
 console.log(`Node ${process.version} | ${process.platform}/${process.arch}`);

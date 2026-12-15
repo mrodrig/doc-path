@@ -204,9 +204,9 @@ describe('doc-path Module', () => {
         });
 
         it('should handle primitive and undefined intermediate values', () => {
-            assert.equal(evaluatePath({ a: false }, 'a.b'), null);
-            assert.equal(evaluatePath({ a: 'value' }, 'a.b'), undefined);
-            assert.equal(evaluatePath({ a: undefined, 'a.b': 'literal' }, 'a.b'), null);
+            assert.strictEqual(evaluatePath({ a: false }, 'a.b'), null);
+            assert.strictEqual(evaluatePath({ a: 'value' }, 'a.b'), undefined);
+            assert.strictEqual(evaluatePath({ a: undefined, 'a.b': 'literal' }, 'a.b'), null);
         });
 
         it('should evaluate the properties within an array properly', (done) => {
