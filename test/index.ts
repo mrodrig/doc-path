@@ -40,6 +40,28 @@ describe('doc-path Module', () => {
             done();
         });
 
+        it('should continue to read inherited properties', () => {
+            const inherited = Object.create({value: 'inherited'});
+            assert.equal(evaluatePath(inherited, 'value'), 'inherited');
+        });
+
+        it('should enforce and allow overriding the traversal depth limit', () => {
+            const keyPath = new Array(1_001).fill('nested').join('.');
+            assert.throws(() => evaluatePath({}, keyPath), RangeError);
+            assert.throws(() => setPath({}, keyPath, 'value'), RangeError);
+
+            assert.equal(evaluatePath({}, keyPath, {maxDepth: 1_001}), null);
+            const target = {};
+            setPath(target, keyPath, 'value', {maxDepth: 1_001});
+            assert.equal(evaluatePath(target, keyPath, {maxDepth: 1_001}), 'value');
+        });
+
+        it('should stop recursive traversal of cyclic arrays at the configured depth', () => {
+            const cyclic: any[] = [];
+            cyclic.push(cyclic);
+            assert.throws(() => evaluatePath(cyclic, 'value'), /Traversal depth exceeds/);
+        });
+
         it('should work with multiple accesses', (done) => {
             doc = {
                 testProperty: {
@@ -417,6 +439,85 @@ describe('doc-path Module', () => {
             }
         });
 
+        it('should reject sparse array paths beyond the configured limit', () => {
+            const target: Record<string, any> = {};
+            assert.throws(() => setPath(target, 'items.10000.value', 'x'), RangeError);
+            assert.equal(target.items.length, 0);
+
+            setPath(target, 'items.10000.value', 'x', {maxArrayLength: 10_001});
+            assert.equal(target.items.length, 10_001);
+            assert.equal(target.items[10_000].value, 'x');
+        });
+
+        it('should reject scalar intermediate values with a controlled error', () => {
+            const target = {a: 1};
+            assert.throws(() => setPath(target, 'a.b', 'x'), {
+                name: 'TypeError',
+                message: 'Cannot set a path through a non-container value or built-in prototype.'
+            });
+            assert.equal(target.a, 1);
+        });
+
+        it('should stop recursive setting through cyclic arrays at the configured depth', () => {
+            const cyclic: any[] = [];
+            cyclic.push(cyclic);
+            assert.throws(() => setPath(cyclic, 'value.child', 'x'), /Traversal depth exceeds/);
+        });
+
+        it('should not traverse shared functions or prototype objects', () => {
+            const hasOwnProperty = Object.prototype.hasOwnProperty;
+            const target = {method: hasOwnProperty, shared: Object.prototype};
+
+            assert.throws(() => setPath(target, 'method.call', 'x'), TypeError);
+            assert.throws(() => setPath(target, 'shared.docPathAuditMarker', 'x'), TypeError);
+            assert.equal(Object.prototype.hasOwnProperty.call({a: 1}, 'a'), true);
+            assert.equal(({} as Record<string, unknown>).docPathAuditMarker, undefined);
+        });
+
+        it('should protect Object.prototype even if its constructor property is altered', () => {
+            const constructorDescriptor = Object.getOwnPropertyDescriptor(Object.prototype, 'constructor');
+            let error: unknown;
+
+            try {
+                Object.defineProperty(Object.prototype, 'constructor', {...constructorDescriptor, value: null});
+                setPath({shared: Object.prototype}, 'shared.docPathAuditMarker', 'x');
+            } catch (caught) {
+                error = caught;
+            } finally {
+                if (constructorDescriptor) {
+                    Object.defineProperty(Object.prototype, 'constructor', constructorDescriptor);
+                }
+            }
+
+            assert.ok(error instanceof TypeError);
+            assert.equal(({} as Record<string, unknown>).docPathAuditMarker, undefined);
+        });
+
+        it('should not invoke inherited setters when creating path segments', () => {
+            let setterCalled = false;
+            Object.defineProperty(Object.prototype, 'docPathAuditSetter', {
+                configurable: true,
+                set() {
+                    setterCalled = true;
+                }
+            });
+
+            try {
+                const target = {};
+                setPath(target, 'docPathAuditSetter.child', 'x');
+                assert.equal(setterCalled, false);
+                assert.deepEqual(target, {docPathAuditSetter: {child: 'x'}});
+            } finally {
+                delete (Object.prototype as any).docPathAuditSetter;
+            }
+        });
+
+        it('should reject custom-prototype targets', () => {
+            const target = Object.create({inherited: true});
+            assert.throws(() => setPath(target, 'value', 'x'), TypeError);
+            assert.equal(target.value, undefined);
+        });
+
         it('should protect against prototype pollution via constructor', (done) => {
             doc = {};
             setPath(doc, 'constructor', 'prototype-polluted');
@@ -451,7 +552,7 @@ describe('doc-path Module', () => {
             doc = {};
             assert.equal(doc.polluted, undefined);
             setPath(doc, 'a.__proto__.polluted', 'polluted!');
-            assert.equal(typeof doc.a, 'object');
+            assert.equal(doc.a, undefined);
             assert.equal(doc.polluted, undefined);
             assert.equal(({} as Record<string, any>).polluted, undefined);
             assert.equal((Object as any).polluted, undefined);

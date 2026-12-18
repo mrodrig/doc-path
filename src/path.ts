@@ -5,11 +5,31 @@
  */
 'use strict';
 
+const DEFAULT_MAX_DEPTH = 1_000;
+const DEFAULT_MAX_ARRAY_LENGTH = 10_000;
+
+export interface EvaluatePathOptions {
+    /** Maximum path segment count and recursive traversal depth. Defaults to 1,000. */
+    maxDepth?: number;
+}
+
+export interface SetPathOptions extends EvaluatePathOptions {
+    /** Maximum supported array length. Defaults to 10,000. */
+    maxArrayLength?: number;
+}
+
 /**
- * Main function that evaluates the path in a particular object
- * @throws {Error} possible error if call stack size is exceeded
+ * Evaluates a path while preserving inherited-property reads for compatibility.
+ * Property access can invoke getters on live JavaScript objects.
  */
-export function evaluatePath(obj: unknown, kp: string): unknown {
+export function evaluatePath(obj: unknown, kp: string, options: EvaluatePathOptions = {}): unknown {
+    const maxDepth = resolveLimit(options.maxDepth, DEFAULT_MAX_DEPTH, 'maxDepth');
+    assertPathDepth(kp, maxDepth);
+    return _evaluatePath(obj, kp, maxDepth, 1);
+}
+
+function _evaluatePath(obj: unknown, kp: string, maxDepth: number, depth: number): unknown {
+    assertDepth(depth, maxDepth);
     if (!obj) {
         return null;
     }
@@ -27,7 +47,7 @@ export function evaluatePath(obj: unknown, kp: string): unknown {
             if (dotIndex === -1) {
                 return undefined;
             }
-            return evaluateUnescapedPath(obj as Record<string, unknown>, kp, dotIndex);
+            return evaluateUnescapedPath(obj as Record<string, unknown>, kp, dotIndex, maxDepth, depth);
         }
     }
 
@@ -40,11 +60,11 @@ export function evaluatePath(obj: unknown, kp: string): unknown {
         if (Array.isArray(keyVal)) {
             const { key: nextKey } = state(remaining);
             if (isNaN(parseInt(nextKey))) {
-                return keyVal.map((doc: unknown) => evaluatePath(doc, remaining));
+                return keyVal.map((doc: unknown) => _evaluatePath(doc, remaining, maxDepth, depth + 1));
             }
         }
         // Otherwise, we can just recur
-        return evaluatePath(keyVal, remaining);
+        return _evaluatePath(keyVal, remaining, maxDepth, depth + 1);
     } else if (Array.isArray(obj)) {
         const keyAsInt = parseInt(key);
         if (kp === key && dotIndex === -1 && !isNaN(keyAsInt)) {
@@ -52,10 +72,10 @@ export function evaluatePath(obj: unknown, kp: string): unknown {
         }
 
         // If this object is actually an array, then iterate over those items evaluating the path
-        return obj.map((doc) => evaluatePath(doc, kp));
+        return obj.map((doc) => _evaluatePath(doc, kp, maxDepth, depth + 1));
     } else if (dotIndex >= 0 && kp !== key && typeof obj === 'object' && key in obj) {
         // If there's a field with a non-nested dot, then recur into that sub-value
-        return evaluatePath(keyVal, remaining);
+        return _evaluatePath(keyVal, remaining, maxDepth, depth + 1);
     } else if (dotIndex === -1 && typeof obj === 'object' && key in obj && !(kp in obj)) {
         // If the field is here, but the key was escaped
         return keyVal;
@@ -65,7 +85,13 @@ export function evaluatePath(obj: unknown, kp: string): unknown {
     return kpVal;
 }
 
-function evaluateUnescapedPath(obj: Record<string, unknown>, kp: string, dotIndex: number): unknown {
+function evaluateUnescapedPath(
+    obj: Record<string, unknown>,
+    kp: string,
+    dotIndex: number,
+    maxDepth: number,
+    depth: number
+): unknown {
     while (true) {
         if (dotIndex === -1) {
             return obj[kp];
@@ -81,10 +107,10 @@ function evaluateUnescapedPath(obj: Record<string, unknown>, kp: string, dotInde
                     const nextDotIndex = remaining.indexOf('.');
                     const nextKey = remaining.slice(0, nextDotIndex >= 0 ? nextDotIndex : undefined);
                     if (isNaN(parseInt(nextKey))) {
-                        return keyVal.map((doc: unknown) => evaluatePath(doc, remaining));
+                        return keyVal.map((doc: unknown) => _evaluatePath(doc, remaining, maxDepth, depth + 1));
                     }
                 }
-                return evaluatePath(keyVal, remaining);
+                return _evaluatePath(keyVal, remaining, maxDepth, depth + 1);
             }
 
             if (keyVal !== null && typeof keyVal === 'object') {
@@ -93,11 +119,11 @@ function evaluateUnescapedPath(obj: Record<string, unknown>, kp: string, dotInde
                 dotIndex = kp.indexOf('.');
                 continue;
             }
-            return evaluatePath(keyVal, remaining);
+            return _evaluatePath(keyVal, remaining, maxDepth, depth + 1);
         }
 
         if (key in obj) {
-            return evaluatePath(keyVal, remaining);
+            return _evaluatePath(keyVal, remaining, maxDepth, depth + 1);
         }
 
         if (kp in obj) {
@@ -108,44 +134,61 @@ function evaluateUnescapedPath(obj: Record<string, unknown>, kp: string, dotInde
 }
 
 /**
- * Main function that performs validation before passing off to _sp
- * @throws {Error} possible error if call stack size is exceeded
+ * Sets a path on plain objects and standard arrays.
+ * @throws {Error} if no object or path was provided
+ * @throws {TypeError} if traversal reaches a non-container or protected property
+ * @throws {RangeError} if the configured depth or array length limit is exceeded
  */
-export function setPath<T>(obj: T, kp: string, v: unknown): T {
+export function setPath<T>(obj: T, kp: string, v: unknown, options: SetPathOptions = {}): T {
     if (!obj) {
         throw new Error('No object was provided.');
     } else if (!kp) {
         throw new Error('No keyPath was provided.');
     }
 
-    return _sp(obj, kp, v);
+    if (isBlockedPath(kp)) {
+        return obj;
+    }
+    const maxDepth = resolveLimit(options.maxDepth, DEFAULT_MAX_DEPTH, 'maxDepth');
+    const maxArrayLength = resolveLimit(options.maxArrayLength, DEFAULT_MAX_ARRAY_LENGTH, 'maxArrayLength');
+    assertPathDepth(kp, maxDepth);
+    return _sp(obj, kp, v, maxDepth, maxArrayLength, 1);
 }
 
 // Helper function that will set the value in the provided object/array.
-function _sp<T>(obj: T, kp: string, v: unknown): T {
+function _sp<T>(
+    obj: T,
+    kp: string,
+    v: unknown,
+    maxDepth: number,
+    maxArrayLength: number,
+    depth: number
+): T {
+    assertDepth(depth, maxDepth);
     const {dotIndex, key, remaining} = state(kp);
 
-    // If this is clearly a prototype pollution attempt, then refuse to modify the path
-    if (kp.startsWith('__proto__') || kp.startsWith('constructor') || kp.startsWith('prototype')) {
-        return obj;
+    assertWritableContainer(obj);
+    if (Array.isArray(obj) && obj.length > maxArrayLength) {
+        throw new RangeError(`Array length exceeds the configured maximum of ${maxArrayLength}.`);
     }
 
     if (dotIndex >= 0) {
         const keyAsInt = parseInt(key);
-        const isOwn = typeof obj === 'object' && obj !== null && Object.hasOwn(obj, key);
+        const isOwn = Object.hasOwn(obj, key);
 
         // If there is a '.' in the key path, recur on the subdoc and ...
         if (typeof obj === 'object' && obj !== null && !isOwn && Array.isArray(obj) && !isNaN(keyAsInt)) {
 
             // If there's no value at obj[key] then populate an empty object
-            (obj as Record<string, unknown>)[key] = (obj as Record<string, unknown>)[key] ?? {};
+            assertArrayLength(obj, key, maxArrayLength);
+            setOwnValue(obj, key, {});
             
             // Continue iterating on the rest of the key path to set the appropriate value where intended and then return
-            _sp((obj as Record<string, unknown>)[key], remaining, v);
+            _sp(getOwnDataValue(obj, key), remaining, v, maxDepth, maxArrayLength, depth + 1);
             return obj;
         } else if (typeof obj === 'object' && obj !== null && !isOwn && Array.isArray(obj)) {
             // If this is an array and there are multiple levels of keys to iterate over, recur.
-            obj.forEach((doc) => _sp(doc, kp, v));
+            obj.forEach((doc) => _sp(doc, kp, v, maxDepth, maxArrayLength, depth + 1));
             return obj;
         } else if (typeof obj === 'object' && obj !== null && !isOwn && !Array.isArray(obj)) {
 
@@ -154,35 +197,141 @@ function _sp<T>(obj: T, kp: string, v: unknown): T {
 
             if (!isNaN(nextKeyAsInt)) {
                 // If the current key doesn't exist yet and the next key is a number (likely array index), populate an empty array
-                (obj as Record<string, unknown>)[key] = [];
+                setOwnValue(obj, key, []);
             } else if (remaining === '') {
                 // If the remaining key is empty, then a `.` character appeared right at the end of the path and wasn't actually indicating a separate level
-                (obj as Record<string, unknown>)[kp] = v;
+                setOwnValue(obj, kp, v);
                 return obj;
             } else {
                 // If the current key doesn't exist yet, populate it
-                (obj as Record<string, unknown>)[key] = {};
+                setOwnValue(obj, key, {});
             }
         }
-        _sp((obj as Record<string, unknown>)[key], remaining, v);
+        _sp(getOwnDataValue(obj, key), remaining, v, maxDepth, maxArrayLength, depth + 1);
     } else if (Array.isArray(obj)) {
         const keyAsInt = parseInt(key);
 
         // If the object is an array and this key is an int (likely array index), then set the value directly and return
         if (kp === key && dotIndex === -1 && !isNaN(keyAsInt)) {
-            (obj as Record<string, unknown>)[key] = v;
+            assertArrayLength(obj, key, maxArrayLength);
+            setOwnValue(obj, key, v);
             return obj;
         }
 
         // If this "obj" is actually an array, then we can loop over each of the values and set the path
-        obj.forEach((doc) => _sp(doc, remaining, v));
+        obj.forEach((doc) => _sp(doc, remaining, v, maxDepth, maxArrayLength, depth + 1));
         return obj;
     } else {
         // Otherwise, we can set the path directly
-        (obj as Record<string, unknown>)[key] = v;
+        setOwnValue(obj as Record<string, unknown>, key, v);
     }
 
     return obj;
+}
+
+function resolveLimit(value: number | undefined, defaultValue: number, name: string): number {
+    if (value === undefined) {
+        return defaultValue;
+    }
+    if (!Number.isSafeInteger(value) || value < 1) {
+        throw new RangeError(`${name} must be a positive safe integer.`);
+    }
+    return value;
+}
+
+function assertDepth(depth: number, maxDepth: number): void {
+    if (depth > maxDepth) {
+        throw new RangeError(`Traversal depth exceeds the configured maximum of ${maxDepth}.`);
+    }
+}
+
+function assertPathDepth(kp: string, maxDepth: number): void {
+    let remaining = kp;
+    let depth = 1;
+    while (true) {
+        const {dotIndex, remaining: next} = state(remaining);
+        if (dotIndex < 0) {
+            return;
+        }
+        depth++;
+        assertDepth(depth, maxDepth);
+        remaining = next;
+    }
+}
+
+function isBlockedPath(kp: string): boolean {
+    let remaining = kp;
+    while (true) {
+        const {dotIndex, key, remaining: next} = state(remaining);
+        if (key.startsWith('__proto__') || key.startsWith('constructor') || key.startsWith('prototype')) {
+            return true;
+        }
+        if (dotIndex < 0) {
+            return false;
+        }
+        remaining = next;
+    }
+}
+
+function assertWritableContainer(value: unknown): asserts value is Record<string, unknown> | unknown[] {
+    if (value === null || typeof value !== 'object' || isPrototypeObject(value)) {
+        throw new TypeError('Cannot set a path through a non-container value or built-in prototype.');
+    }
+
+    const prototype = Object.getPrototypeOf(value);
+    if (Array.isArray(value)) {
+        if (prototype !== Array.prototype) {
+            throw new TypeError('Only standard arrays can be modified by setPath.');
+        }
+    } else if (prototype !== Object.prototype && prototype !== null) {
+        throw new TypeError('Only plain objects can be modified by setPath.');
+    }
+}
+
+function isPrototypeObject(value: object): boolean {
+    if (value === Object.prototype || value === Array.prototype) {
+        return true;
+    }
+    const constructor = Object.getOwnPropertyDescriptor(value, 'constructor')?.value;
+    return typeof constructor === 'function' && constructor.prototype === value;
+}
+
+function getOwnDataValue(target: object, key: string): unknown {
+    const descriptor = Object.getOwnPropertyDescriptor(target, key);
+    if (!descriptor || !('value' in descriptor)) {
+        throw new TypeError('Cannot traverse accessor properties with setPath.');
+    }
+    return descriptor.value;
+}
+
+function setOwnValue(target: object, key: string, value: unknown): void {
+    const descriptor = Object.getOwnPropertyDescriptor(target, key);
+    if (descriptor) {
+        if (!('value' in descriptor) || !descriptor.writable) {
+            throw new TypeError('Cannot set accessor or read-only properties with setPath.');
+        }
+        Object.defineProperty(target, key, {...descriptor, value});
+    } else {
+        Object.defineProperty(target, key, {
+            value,
+            writable: true,
+            enumerable: true,
+            configurable: true
+        });
+    }
+}
+
+function assertArrayLength(array: unknown[], key: string, maxArrayLength: number): void {
+    if (array.length > maxArrayLength) {
+        throw new RangeError(`Array length exceeds the configured maximum of ${maxArrayLength}.`);
+    }
+
+    if (/^(0|[1-9]\d*)$/.test(key)) {
+        const index = Number(key);
+        if (Number.isSafeInteger(index) && index <= 0xFFFFFFFE && index + 1 > maxArrayLength) {
+            throw new RangeError(`Array length exceeds the configured maximum of ${maxArrayLength}.`);
+        }
+    }
 }
 
 // Helper function that returns some information necessary to evaluate or set a path  based on the provided keyPath value

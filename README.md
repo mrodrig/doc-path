@@ -24,15 +24,22 @@ let path = require('doc-path');
 
 ### API
 
-#### path.evaluatePath(document, key)
+#### path.evaluatePath(document, key, options)
 
 * `document` - `Object` - A JSON document that will be iterated over.
 * `key` - `String` - A path to the existing key whose value will be returned.
   * Note: If your key has a dot in it (eg. `a.b`) then be sure to escape the dot with a blackslash (eg. `a\\.b`).
+* `options` - optional traversal limits. `maxDepth` defaults to `1000` and limits path segments and recursive traversal.
 
 If the key does not exist, `undefined` is returned.
 
-If the object's structure is extremely deep, then an error may be thrown if the maximum call stack size is exceeded while traversing the object.
+Inherited properties remain readable, for compatibility. Reading a live JavaScript object can invoke getters; ordinary JSON data does not contain getters. Raise `maxDepth` only through trusted application configuration, not from user supplied input:
+
+```javascript
+path.evaluatePath(document, 'deep.path', { maxDepth: 2000 });
+```
+
+If the configured depth limit is exceeded, a `RangeError` is thrown.
 
 ##### path.evaluatePath Example:
 
@@ -78,16 +85,26 @@ console.log(path.evaluatePath(document, 'Features.packages.name'));
 // => [ ['Base', 'Premium'], ['Convenience', 'Premium'] ]
 ```
 
-#### path.setPath(document, key, value)
+#### path.setPath(document, key, value, options)
 
 * `document` - `Object` - A JSON document that will be iterated over.
 * `key` - `String` - A path to the existing key whose value will be set.
   * Note: If your key has a dot in it (eg. `a.b`) then be sure to escape the dot with a blackslash (eg. `a\\.b`).
 * `value` - `*` - The value that will be set at the given key.
+* `options` - optional limits. `maxDepth` defaults to `1000`; `maxArrayLength` defaults to `10000`.
 
 If the key does not exist, then the object will be built up to have that path.
 If no document is provided, an error will be thrown.
-If the object's structure is extremely deep, then an error may be thrown if the maximum call stack size is exceeded while traversing the object.
+If the configured depth or array length limit is exceeded, a `RangeError` is thrown.
+Only plain objects and standard arrays are writable. Setting through an existing scalar value (such as a number or `null`), a function, a custom-prototype object, or a built-in prototype throws a `TypeError`.
+Array growth and traversal are limited to `maxArrayLength`, and paths are limited by `maxDepth`. Limits can be raised with trusted application configuration; do not derive them from user input because higher limits permit more work and memory use:
+
+```javascript
+path.setPath(document, 'items.10000.name', 'value', {
+    maxDepth: 1500,
+    maxArrayLength: 20000
+});
+```
 
 #### path.setPath Example:
 
