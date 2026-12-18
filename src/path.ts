@@ -132,9 +132,10 @@ function _sp<T>(obj: T, kp: string, v: unknown): T {
 
     if (dotIndex >= 0) {
         const keyAsInt = parseInt(key);
+        const isOwn = typeof obj === 'object' && obj !== null && Object.hasOwn(obj, key);
 
         // If there is a '.' in the key path, recur on the subdoc and ...
-        if (typeof obj === 'object' && obj !== null && !(key in obj) && Array.isArray(obj) && !isNaN(keyAsInt)) {
+        if (typeof obj === 'object' && obj !== null && !isOwn && Array.isArray(obj) && !isNaN(keyAsInt)) {
 
             // If there's no value at obj[key] then populate an empty object
             (obj as Record<string, unknown>)[key] = (obj as Record<string, unknown>)[key] ?? {};
@@ -142,11 +143,11 @@ function _sp<T>(obj: T, kp: string, v: unknown): T {
             // Continue iterating on the rest of the key path to set the appropriate value where intended and then return
             _sp((obj as Record<string, unknown>)[key], remaining, v);
             return obj;
-        } else if (typeof obj === 'object' && obj !== null && !(key in obj) && Array.isArray(obj)) {
+        } else if (typeof obj === 'object' && obj !== null && !isOwn && Array.isArray(obj)) {
             // If this is an array and there are multiple levels of keys to iterate over, recur.
             obj.forEach((doc) => _sp(doc, kp, v));
             return obj;
-        } else if (typeof obj === 'object' && obj !== null && !(key in obj) && !Array.isArray(obj)) {
+        } else if (typeof obj === 'object' && obj !== null && !isOwn && !Array.isArray(obj)) {
 
             const { key: nextKey } = state(remaining);
             const nextKeyAsInt = parseInt(nextKey);

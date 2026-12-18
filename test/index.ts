@@ -389,6 +389,34 @@ describe('doc-path Module', () => {
             done();
         });
 
+        it('should not traverse inherited properties when setting a path', () => {
+            const hasOwnProperty = Object.prototype.hasOwnProperty;
+            const callDescriptor = Object.getOwnPropertyDescriptor(hasOwnProperty, 'call');
+            const mapCallDescriptor = Object.getOwnPropertyDescriptor(Array.prototype.map, 'call');
+
+            try {
+                const target = {};
+                setPath(target, 'hasOwnProperty.call', 'x');
+
+                assert.deepEqual(target, {hasOwnProperty: {call: 'x'}});
+                assert.equal(Object.prototype.hasOwnProperty.call({a: 1}, 'a'), true);
+
+                setPath([], 'map.call', 'x');
+                assert.deepEqual(Array.prototype.map.call([1], (value) => value + 1), [2]);
+            } finally {
+                if (callDescriptor) {
+                    Object.defineProperty(hasOwnProperty, 'call', callDescriptor);
+                } else {
+                    delete (hasOwnProperty as any).call;
+                }
+                if (mapCallDescriptor) {
+                    Object.defineProperty(Array.prototype.map, 'call', mapCallDescriptor);
+                } else {
+                    delete (Array.prototype.map as any).call;
+                }
+            }
+        });
+
         it('should protect against prototype pollution via constructor', (done) => {
             doc = {};
             setPath(doc, 'constructor', 'prototype-polluted');
