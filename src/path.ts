@@ -352,7 +352,7 @@ function state(kp: string): PathState {
     const dotIndex = findFirstNonEscapedDotIndex(kp, firstDotIsEscaped ? firstDotIndex + 1 : 0);
     return {
         dotIndex,
-        key: kp.slice(0, dotIndex >= 0 ? dotIndex : undefined).replace(/\\./g, '.'),
+        key: kp.slice(0, dotIndex >= 0 ? dotIndex : undefined).replace(/\\\./g, '.'),
         remaining: kp.slice(dotIndex + 1)
     };
 }

@@ -111,12 +111,13 @@ describe('doc-path Module', () => {
             assert.deepEqual(evaluatePath(doc, 'items.details\\.code'), ['A', 'B']);
         });
 
-        it('should parse a backslash before an unescaped path delimiter', () => {
+        it('should keep a backslash that does not escape a dot', () => {
             doc = {
-                'a.': { c: 'value' }
+                'a\\b': { c: 'value', 'd.e\\f': 'escaped' }
             };
 
             assert.equal(evaluatePath(doc, 'a\\b.c'), 'value');
+            assert.equal(evaluatePath(doc, 'a\\b.d\\.e\\f'), 'escaped');
         });
 
         it('should work with multiple levels of nested arrays containing objects', (done) => {
@@ -600,6 +601,11 @@ describe('doc-path Module', () => {
             assert.equal(doc.a['b.c.d'], 32);
 
             done();
+        });
+
+        it('should keep a backslash that does not escape a dot', () => {
+            assert.deepEqual(setPath({}, 'C:\\temp', 1), { 'C:\\temp': 1 });
+            assert.deepEqual(setPath({}, 'a\\b.c\\.d', 1), { 'a\\b': { 'c.d': 1 } });
         });
 
         it('should handle multiple nested levels properly', (done) => {
