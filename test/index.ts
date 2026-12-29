@@ -559,6 +559,43 @@ describe('doc-path Module', () => {
             done();
         });
 
+        it('should still block reserved names anywhere in a path', () => {
+            const createTargets = () => [{}, {a: {}, items: [{}, {b: 1}]}, [{}, {}], Object.create(null)];
+
+            for (const name of ['__proto__', 'constructor', 'prototype']) {
+                const paths = [
+                    name, `${name}.x`, `${name}.x.y`, `${name}.0`, `${name}.`, `.${name}`, `..${name}.x`, `${name}.${name}`,
+                    `a.${name}`, `a.${name}.x`, `a.${name}.`, `a.b.c.${name}.x`, `new.${name}.x`,
+                    `0.${name}`, `0.${name}.x`, `items.${name}.x`, `items.0.${name}`, `items.0.${name}.x`, `items.1.b.${name}`,
+                    `x\\.y.${name}`, `x\\.y.${name}.x`, `${name}.x\\.y`, `constructorId.${name}.x`
+                ];
+
+                for (const path of paths) {
+                    createTargets().forEach((target, index) => {
+                        assert.equal(setPath(target, path, 'polluted'), target, path);
+                        assert.deepEqual(target, createTargets()[index], path);
+                    });
+                    assert.equal(({} as Record<string, unknown>).x, undefined, path);
+                    assert.equal(([] as unknown as Record<string, unknown>).x, undefined, path);
+                }
+            }
+        });
+
+        it('should set keys that only start with a reserved name', () => {
+            assert.deepEqual(setPath({}, 'constructorId', 1), {constructorId: 1});
+            assert.deepEqual(setPath({}, 'team.constructorName', 'x'), {team: {constructorName: 'x'}});
+            assert.deepEqual(setPath({}, 'prototypes.0.prototypeUrl', 'x'), {prototypes: [{prototypeUrl: 'x'}]});
+            assert.deepEqual(setPath([{}, {}], 'constructorId', 1), [{constructorId: 1}, {constructorId: 1}]);
+        });
+
+        it('should keep a reserved name with an escaped dot as a plain key', () => {
+            const target = setPath({}, '__proto__\\.polluted', 'x');
+
+            assert.deepEqual(Object.keys(target), ['__proto__.polluted']);
+            assert.equal(Object.getPrototypeOf(target), Object.prototype);
+            assert.equal(({} as Record<string, unknown>).polluted, undefined);
+        });
+
         it('should be able to set paths with nested dots correctly', (done) => {
             doc = {
                 'a.a': 'a',
