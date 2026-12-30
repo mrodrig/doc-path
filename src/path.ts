@@ -263,7 +263,7 @@ function isBlockedPath(kp: string): boolean {
     let remaining = kp;
     while (true) {
         const {dotIndex, key, remaining: next} = state(remaining);
-        if (key.startsWith('__proto__') || key.startsWith('constructor') || key.startsWith('prototype')) {
+        if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
             return true;
         }
         if (dotIndex < 0) {
