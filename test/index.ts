@@ -100,6 +100,23 @@ describe('doc-path Module', () => {
             done();
         });
 
+        it('should evaluate keys that only start with a digit in array elements', () => {
+            const items = [
+                { '1st': 'a', '2024-01': { sales: 5 } },
+                { '1st': 'b', '2024-01': { sales: 6 } }
+            ];
+
+            assert.deepEqual(evaluatePath({ items }, 'items.2024-01.sales'), [5, 6]);
+            assert.deepEqual(evaluatePath({ items }, 'items.1st'), ['a', 'b']);
+            assert.deepEqual(evaluatePath(items, '1st'), ['a', 'b']);
+        });
+
+        it('should evaluate an escaped key that only starts with a digit in array elements', () => {
+            const items = [{ '1.5': { label: 'medium' } }];
+
+            assert.deepEqual(evaluatePath({ items }, 'items.1\\.5.label'), ['medium']);
+        });
+
         it('should traverse escaped paths through arrays', () => {
             doc = {
                 items: [
@@ -343,6 +360,21 @@ describe('doc-path Module', () => {
             returnVal = setPath(doc, 'testProperty.testProperty2', 'testVal2');
             assert.equal(returnVal, doc);
             done();
+        });
+
+        it('should set keys that only start with a digit on array elements', () => {
+            const key = '550e8400-e29b-41d4-a716-446655440000';
+
+            assert.deepEqual(setPath({ items: [{}, {}] }, 'items.1st', 'a'), { items: [{ '1st': 'a' }, { '1st': 'a' }] });
+            assert.deepEqual(setPath({ items: [{}] }, `items.${key}.label`, 'a'), { items: [{ [key]: { label: 'a' } }] });
+        });
+
+        it('should create objects for keys that are not array indexes', () => {
+            assert.equal(JSON.stringify(setPath({}, 'sales.2024-01', 5)), '{"sales":{"2024-01":5}}');
+            for (const [path, key] of [['-1', '-1'], ['01', '01'], ['1e3', '1e3'], ['1\\.5', '1.5']]) {
+                assert.deepEqual(setPath({}, `sales.${path}`, 5), { sales: { [key]: 5 } });
+            }
+            assert.deepEqual(setPath({}, 'sales.1', 5), { sales: Object.assign([], { 1: 5 }) });
         });
 
         it('should work an array of objects', (done) => {
