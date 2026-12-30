@@ -59,15 +59,14 @@ function _evaluatePath(obj: unknown, kp: string, maxDepth: number, depth: number
         // If there's an array at the current key in the object, then iterate over those items evaluating the remaining path
         if (Array.isArray(keyVal)) {
             const { key: nextKey } = state(remaining);
-            if (isNaN(parseInt(nextKey))) {
+            if (!isArrayIndex(nextKey)) {
                 return keyVal.map((doc: unknown) => _evaluatePath(doc, remaining, maxDepth, depth + 1));
             }
         }
         // Otherwise, we can just recur
         return _evaluatePath(keyVal, remaining, maxDepth, depth + 1);
     } else if (Array.isArray(obj)) {
-        const keyAsInt = parseInt(key);
-        if (kp === key && dotIndex === -1 && !isNaN(keyAsInt)) {
+        if (kp === key && dotIndex === -1 && isArrayIndex(key)) {
             return keyVal;
         }
 
@@ -106,7 +105,7 @@ function evaluateUnescapedPath(
                 if (!(kp in obj)) {
                     const nextDotIndex = remaining.indexOf('.');
                     const nextKey = remaining.slice(0, nextDotIndex >= 0 ? nextDotIndex : undefined);
-                    if (isNaN(parseInt(nextKey))) {
+                    if (!isArrayIndex(nextKey)) {
                         return keyVal.map((doc: unknown) => _evaluatePath(doc, remaining, maxDepth, depth + 1));
                     }
                 }
@@ -173,11 +172,10 @@ function _sp<T>(
     }
 
     if (dotIndex >= 0) {
-        const keyAsInt = parseInt(key);
         const isOwn = Object.hasOwn(obj, key);
 
         // If there is a '.' in the key path, recur on the subdoc and ...
-        if (typeof obj === 'object' && obj !== null && !isOwn && Array.isArray(obj) && !isNaN(keyAsInt)) {
+        if (typeof obj === 'object' && obj !== null && !isOwn && Array.isArray(obj) && isArrayIndex(key)) {
 
             // If there's no value at obj[key] then populate an empty object
             assertArrayLength(obj, key, maxArrayLength);
@@ -193,10 +191,8 @@ function _sp<T>(
         } else if (typeof obj === 'object' && obj !== null && !isOwn && !Array.isArray(obj)) {
 
             const { key: nextKey } = state(remaining);
-            const nextKeyAsInt = parseInt(nextKey);
-
-            if (!isNaN(nextKeyAsInt)) {
-                // If the current key doesn't exist yet and the next key is a number (likely array index), populate an empty array
+            if (isArrayIndex(nextKey)) {
+                // If the current key doesn't exist yet and the next key is an array index, populate an empty array
                 setOwnValue(obj, key, []);
             } else if (remaining === '') {
                 // If the remaining key is empty, then a `.` character appeared right at the end of the path and wasn't actually indicating a separate level
@@ -209,10 +205,8 @@ function _sp<T>(
         }
         _sp(getOwnDataValue(obj, key), remaining, v, maxDepth, maxArrayLength, depth + 1);
     } else if (Array.isArray(obj)) {
-        const keyAsInt = parseInt(key);
-
-        // If the object is an array and this key is an int (likely array index), then set the value directly and return
-        if (kp === key && dotIndex === -1 && !isNaN(keyAsInt)) {
+        // If the object is an array and this key is an array index, then set the value directly and return
+        if (kp === key && dotIndex === -1 && isArrayIndex(key)) {
             assertArrayLength(obj, key, maxArrayLength);
             setOwnValue(obj, key, v);
             return obj;
@@ -321,12 +315,17 @@ function setOwnValue(target: object, key: string, value: unknown): void {
     }
 }
 
+// Digits with no leading zero, as in `0` or `12`. A key such as `2024-01`, `1st` or `01` is a property name.
+function isArrayIndex(key: string): boolean {
+    return /^(0|[1-9]\d*)$/.test(key);
+}
+
 function assertArrayLength(array: unknown[], key: string, maxArrayLength: number): void {
     if (array.length > maxArrayLength) {
         throw new RangeError(`Array length exceeds the configured maximum of ${maxArrayLength}.`);
     }
 
-    if (/^(0|[1-9]\d*)$/.test(key)) {
+    if (isArrayIndex(key)) {
         const index = Number(key);
         if (Number.isSafeInteger(index) && index <= 0xFFFFFFFE && index + 1 > maxArrayLength) {
             throw new RangeError(`Array length exceeds the configured maximum of ${maxArrayLength}.`);
