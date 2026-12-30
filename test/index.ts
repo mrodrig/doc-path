@@ -117,6 +117,14 @@ describe('doc-path Module', () => {
             assert.deepEqual(evaluatePath({ items }, 'items.1\\.5.label'), ['medium']);
         });
 
+        it('should treat numeric keys outside the array-index range as property names', () => {
+            const items = [{ '4294967295': 'max', '4294967296': 'over' }, { '4294967295': 'max2', '4294967296': 'over2' }];
+
+            assert.deepEqual(evaluatePath({ items }, 'items.4294967295'), ['max', 'max2']);
+            assert.deepEqual(evaluatePath({ items }, 'items.4294967296'), ['over', 'over2']);
+            assert.deepEqual(evaluatePath({ items }, 'items.99999999999999999999'), [undefined, undefined]);
+        });
+
         it('should traverse escaped paths through arrays', () => {
             doc = {
                 items: [
@@ -375,6 +383,14 @@ describe('doc-path Module', () => {
                 assert.deepEqual(setPath({}, `sales.${path}`, 5), { sales: { [key]: 5 } });
             }
             assert.deepEqual(setPath({}, 'sales.1', 5), { sales: Object.assign([], { 1: 5 }) });
+        });
+
+        it('should set numeric keys outside the array-index range on array elements', () => {
+            for (const key of ['4294967295', '4294967296', '99999999999999999999']) {
+                assert.deepEqual(setPath({ items: [{}, {}] }, `items.${key}`, 'value'), {
+                    items: [{ [key]: 'value' }, { [key]: 'value' }]
+                });
+            }
         });
 
         it('should work an array of objects', (done) => {
