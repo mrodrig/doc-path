@@ -315,9 +315,10 @@ function setOwnValue(target: object, key: string, value: unknown): void {
     }
 }
 
-// Digits with no leading zero, as in `0` or `12`. A key such as `2024-01`, `1st` or `01` is a property name.
+// Digits with no leading zero, as in `0` or `12`, within the valid array-index range.
+// A key such as `2024-01`, `1st`, `01` or `4294967295` is a property name.
 function isArrayIndex(key: string): boolean {
-    return /^(0|[1-9]\d*)$/.test(key);
+    return /^(0|[1-9]\d*)$/.test(key) && Number(key) <= 0xFFFFFFFE;
 }
 
 function assertArrayLength(array: unknown[], key: string, maxArrayLength: number): void {
